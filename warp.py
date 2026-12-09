@@ -122,16 +122,31 @@ def start() -> bool:
         return False
 
 
-def _check() -> None:
-    """প্রক্সি সত্যিই WARP দিয়ে যাচ্ছে কিনা লগে দেখায়।"""
+QUOTEX_TEST_URL = "https://quotex.com/en/sign-in/modal/"
+
+
+def _probe(label: str, proxies: dict | None) -> None:
+    """Quotex লগইন পেজ খুলতে পারে কিনা শুধু HTTP কোড লগে দেখায় (কোনো তথ্য পাঠায় না)।"""
     try:
         from curl_cffi import requests as cr
-        r = cr.get("https://www.cloudflare.com/cdn-cgi/trace", timeout=20,
-                   proxies={"http": SOCKS_URL, "https": SOCKS_URL})
+        r = cr.get(QUOTEX_TEST_URL, timeout=20, impersonate="chrome", proxies=proxies)
+        log.info("Quotex পরীক্ষা (%s): HTTP %s", label, r.status_code)
+    except Exception as exc:
+        log.warning("Quotex পরীক্ষা (%s) ব্যর্থ: %s", label, type(exc).__name__)
+
+
+def _check() -> None:
+    """প্রক্সি সত্যিই WARP দিয়ে যাচ্ছে কিনা এবং Quotex পেজ খোলে কিনা লগে দেখায়।"""
+    proxies = {"http": SOCKS_URL, "https": SOCKS_URL}
+    try:
+        from curl_cffi import requests as cr
+        r = cr.get("https://www.cloudflare.com/cdn-cgi/trace", timeout=20, proxies=proxies)
         warp = [ln for ln in r.text.splitlines() if ln.startswith("warp=")]
         log.info("WARP পরীক্ষা: %s", warp[0] if warp else "অজানা")
     except Exception as exc:
         log.warning("WARP পরীক্ষা ব্যর্থ: %s", type(exc).__name__)
+    _probe("WARP দিয়ে", proxies)
+    _probe("সরাসরি", None)
 
 
 def stop() -> None:
