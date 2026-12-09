@@ -50,6 +50,9 @@ QX_HOST: str = _env("QX_HOST")
 # খালি থাকলে সরাসরি সংযোগ। এটি গোপন তথ্য — শুধু Render Environment-এ দিন, GitHub-এ নয়।
 QX_PROXY: str = _env("QX_PROXY")
 
+# 1 দিলে বিনামূল্যে Cloudflare WARP প্রক্সি নিজে চালু হবে (QX_PROXY খালি থাকলে)।
+WARP_ENABLE: bool = _env("WARP_ENABLE", "0").lower() in ("1", "true", "yes")
+
 # Render ফ্রি প্ল্যানে ১৫ মিনিট ট্রাফিক না থাকলে সার্ভার ঘুমায়। Render নিজে এই URL দেয়;
 # বট নিজেকে নিজে পিং করে জাগিয়ে রাখে।
 SELF_PING_URL: str = _env("RENDER_EXTERNAL_URL")
