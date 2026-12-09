@@ -7,6 +7,7 @@ import asyncio
 import logging
 import sys
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import config  # সবার আগে: cwd ঠিক করে (pyquotex-এর জন্য)
@@ -48,6 +49,24 @@ def start_health_server() -> None:
     log.info("হেলথ সার্ভার চালু, পোর্ট %s", config.PORT)
 
 
+async def self_ping_loop() -> None:
+    """Render ফ্রি প্ল্যানে ঘুম ঠেকাতে ১০ মিনিটে একবার নিজের /health-এ অনুরোধ পাঠায়।"""
+    if not config.SELF_PING_URL:
+        return
+    url = config.SELF_PING_URL.rstrip("/") + "/health"
+
+    def _hit() -> None:
+        with urllib.request.urlopen(url, timeout=15) as resp:  # noqa: S310
+            resp.read(2)
+
+    while True:
+        await asyncio.sleep(600)
+        try:
+            await asyncio.to_thread(_hit)
+        except Exception as exc:
+            log.warning("self-ping failed: %s", type(exc).__name__)
+
+
 def build_application() -> Application:
     db = Database()
 
@@ -65,11 +84,13 @@ def build_application() -> Application:
             log.warning("রিস্টার্টে থেমে যাওয়া: সিগন্যাল %s, ট্রেড %s",
                         interrupted_signals, interrupted_trades)
         app.bot_data["scheduler_task"] = asyncio.create_task(engine.scheduler_loop())
+        app.bot_data["ping_task"] = asyncio.create_task(self_ping_loop())
 
     async def post_shutdown(app: Application) -> None:
-        task = app.bot_data.get("scheduler_task")
-        if task:
-            task.cancel()
+        for key in ("scheduler_task", "ping_task"):
+            task = app.bot_data.get(key)
+            if task:
+                task.cancel()
         await engine.shutdown()
 
     application = (
