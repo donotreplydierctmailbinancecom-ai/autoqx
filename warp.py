@@ -3,11 +3,14 @@
 - root লাগে না; ফোল্ডার DATA_DIR/warp
 - ব্যর্থ হলে বট সরাসরি সংযোগেই চলে (কিছু ভাঙে না)
 - প্রাইভেট কী কখনো লগে ছাপা হয় না
+- প্রোফাইল পাওয়ার ক্রম:
+  1) Render Secret File: /etc/secrets/wgcf-profile.conf (নিজের পিসিতে বানানো)
+  2) আগে তৈরি করা DATA_DIR/warp/wgcf-profile.conf
+  3) wgcf দিয়ে সার্ভারেই নতুন রেজিস্ট্রেশন (Render-এর আইপি থেকে ব্লক হতে পারে)
 """
 import atexit
 import io
 import logging
-import os
 import socket
 import subprocess
 import tarfile
@@ -23,6 +26,7 @@ WGCF_URL = "https://github.com/ViRb3/wgcf/releases/download/v2.2.29/wgcf_2.2.29_
 WIREPROXY_URL = "https://github.com/pufferffish/wireproxy/releases/download/v1.0.9/wireproxy_linux_amd64.tar.gz"
 SOCKS_HOST, SOCKS_PORT = "127.0.0.1", 25344
 SOCKS_URL = f"socks5://{SOCKS_HOST}:{SOCKS_PORT}"
+SECRET_PROFILE = Path("/etc/secrets/wgcf-profile.conf")
 
 _proc: subprocess.Popen | None = None
 
@@ -32,9 +36,20 @@ def _fetch(url: str) -> bytes:
         return resp.read()
 
 
+def _safe_tail(text: str, max_lines: int = 6, max_chars: int = 400) -> str:
+    """আউটপুটের শেষ কয়েক লাইন, কী/টোকেন জাতীয় লাইন বাদ দিয়ে।"""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    lines = [ln for ln in lines if not any(w in ln.lower() for w in ("key", "token", "secret"))]
+    return " | ".join(lines[-max_lines:])[:max_chars] or "(কোনো আউটপুট নেই)"
+
+
 def _run(cmd: list[str], cwd: Path) -> None:
-    subprocess.run(cmd, cwd=cwd, check=True, timeout=90,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    result = subprocess.run(cmd, cwd=cwd, timeout=90, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"{Path(cmd[0]).name} {cmd[1]} ব্যর্থ (কোড {result.returncode}): "
+            f"{_safe_tail(result.stdout + chr(10) + result.stderr)}"
+        )
 
 
 def _port_open() -> bool:
@@ -45,6 +60,23 @@ def _port_open() -> bool:
         return False
 
 
+def _load_profile(base: Path, wgcf: Path) -> str:
+    """WARP প্রোফাইলের লেখা ফেরত দেয় (ওপরের ক্রম অনুযায়ী)।"""
+    if SECRET_PROFILE.exists():
+        log.info("WARP প্রোফাইল: Render Secret File থেকে")
+        return SECRET_PROFILE.read_text(encoding="utf-8")
+
+    profile = base / "wgcf-profile.conf"
+    if profile.exists():
+        log.info("WARP প্রোফাইল: আগের সংরক্ষিত ফাইল থেকে")
+        return profile.read_text(encoding="utf-8")
+
+    log.info("WARP প্রোফাইল: সার্ভারে নতুন রেজিস্ট্রেশন")
+    _run([str(wgcf), "register", "--accept-tos"], base)
+    _run([str(wgcf), "generate"], base)
+    return profile.read_text(encoding="utf-8")
+
+
 def start() -> bool:
     """WARP প্রক্সি চালু করে। সফল হলে True।"""
     global _proc
@@ -53,7 +85,8 @@ def start() -> bool:
         base.mkdir(parents=True, exist_ok=True)
         wgcf, wireproxy = base / "wgcf", base / "wireproxy"
 
-        if not wgcf.exists():
+        # সিক্রেট ফাইল থাকলে wgcf-এর দরকারই নেই
+        if not SECRET_PROFILE.exists() and not wgcf.exists():
             wgcf.write_bytes(_fetch(WGCF_URL))
             wgcf.chmod(0o700)
         if not wireproxy.exists():
@@ -62,14 +95,11 @@ def start() -> bool:
                 wireproxy.write_bytes(tar.extractfile(member).read())  # type: ignore[union-attr]
             wireproxy.chmod(0o700)
 
-        profile = base / "wgcf-profile.conf"
-        if not profile.exists():
-            _run([str(wgcf), "register", "--accept-tos"], base)
-            _run([str(wgcf), "generate"], base)
+        profile_text = _load_profile(base, wgcf)
 
         conf = base / "wireproxy.conf"
-        conf.write_text(profile.read_text(encoding="utf-8")
-                        + f"\n[Socks5]\nBindAddress = {SOCKS_HOST}:{SOCKS_PORT}\n", encoding="utf-8")
+        conf.write_text(profile_text + f"\n[Socks5]\nBindAddress = {SOCKS_HOST}:{SOCKS_PORT}\n",
+                        encoding="utf-8")
         conf.chmod(0o600)
 
         _proc = subprocess.Popen([str(wireproxy), "-c", str(conf)],
@@ -87,7 +117,7 @@ def start() -> bool:
         _check()
         return True
     except Exception as exc:
-        log.warning("WARP চালু করা যায়নি: %s", type(exc).__name__)
+        log.warning("WARP চালু করা যায়নি: %s: %s", type(exc).__name__, str(exc)[:400])
         stop()
         return False
 
