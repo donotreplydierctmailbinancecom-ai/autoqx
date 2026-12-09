@@ -1,0 +1,3 @@
+python-telegram-bot==22.8
+cryptography>=43,<52
+pyquotex @ git+https://github.com/cleitonleonel/pyquotex.git@a50a030b425937fec4595b1ff1c226e160c52943
