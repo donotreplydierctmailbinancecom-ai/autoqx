@@ -46,6 +46,14 @@ TIMEZONE = ZoneInfo(TIMEZONE_NAME)
 # Quotex ডোমেইন বদলাতে হলে (যেমন qxbroker.com)। খালি থাকলে লাইব্রেরির ডিফল্ট।
 QX_HOST: str = _env("QX_HOST")
 
+# Cloudflare 403 এড়াতে ঐচ্ছিক প্রক্সি (যেমন http://user:pass@host:port বা socks5://host:port)।
+# খালি থাকলে সরাসরি সংযোগ। এটি গোপন তথ্য — শুধু Render Environment-এ দিন, GitHub-এ নয়।
+QX_PROXY: str = _env("QX_PROXY")
+
+# Render ফ্রি প্ল্যানে ১৫ মিনিট ট্রাফিক না থাকলে সার্ভার ঘুমায়। Render নিজে এই URL দেয়;
+# বট নিজেকে নিজে পিং করে জাগিয়ে রাখে।
+SELF_PING_URL: str = _env("RENDER_EXTERNAL_URL")
+
 # সিগন্যালের কত মিলিসেকেন্ড আগে অর্ডার পাঠানো শুরু হবে (নেটওয়ার্ক/প্রস্তুতির দেরি পুষিয়ে নিতে)।
 ENTRY_LEAD_MS: int = int(_env("ENTRY_LEAD_MS", "1000") or 1000)
 # সিগন্যালের সময়ের চেয়ে এত সেকেন্ডের বেশি দেরি হলে ট্রেড বাতিল (পুরনো দামে ঢোকা ঠেকাতে)।
