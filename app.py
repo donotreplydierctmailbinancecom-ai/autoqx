@@ -136,6 +136,10 @@ def main() -> None:
         log.warning("ALLOWED_USER_IDS খালি! কেউই বট ব্যবহার করতে পারবে না। "
                     "বটে /id পাঠিয়ে নিজের আইডি জেনে Environment-এ দিন।")
     start_health_server()
+    if config.WARP_ENABLE and not config.QX_PROXY:
+        import warp
+        if warp.start():
+            config.QX_PROXY = warp.SOCKS_URL
     application = build_application()
     log.info("বট চালু হচ্ছে (টাইমজোন %s)", config.TIMEZONE_NAME)
     application.run_polling(drop_pending_updates=True, allowed_updates=["message", "callback_query"])
