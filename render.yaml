@@ -2,19 +2,13 @@ services:
   - type: web
     name: quotex-bot
     runtime: python
-    plan: starter            # ফ্রি প্ল্যানে ডেটা মুছে যায় ও ঘুমিয়ে পড়ে; নিচের disk-এর জন্য paid লাগে
+    plan: free               # ফ্রি প্ল্যান: ডিস্ক নেই, রিস্টার্টে ডেটা মুছে যায় (আবার /login লাগবে)
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /health
-    disk:
-      name: bot-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      - key: DATA_DIR
-        value: /var/data
       - key: BOT_TIMEZONE
         value: Asia/Dhaka
       - key: TELEGRAM_TOKEN
@@ -22,4 +16,6 @@ services:
       - key: ALLOWED_USER_IDS
         sync: false
       - key: ENCRYPTION_KEY
+        sync: false
+      - key: QX_PROXY
         sync: false
