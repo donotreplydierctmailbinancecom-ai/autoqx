@@ -30,6 +30,15 @@ def _patch_curl_response() -> None:
             lambda self: (getattr(self, "reason", "") or f"HTTP {self.status_code}"))
 
 
+def friendly_error(exc: BaseException) -> str:
+    """ত্রুটির বার্তা ইউজারের জন্য সহজ করে। পাসওয়ার্ড/প্রক্সির তথ্য কখনো দেখায় না।"""
+    text = str(exc).replace("\n", " ")
+    if "Cloudflare" in text or "HTTP 403" in text:
+        return ("Quotex এই সার্ভারের আইপি আটকে দিয়েছে (Cloudflare)। "
+                "কিছুক্ষণ পরে আবার চেষ্টা করুন, নয়তো অন্য আইপি/প্রক্সি দিয়ে বট চালান")
+    return f"ত্রুটি: {type(exc).__name__}" + (f" - {text[:200]}" if text else "")
+
+
 class PinRequired(Exception):
     """ইমেইল PIN লাগবে কিন্তু বট এখন ব্যবহারকারীকে জিজ্ঞেস করতে পারছে না।"""
 
@@ -84,6 +93,8 @@ class TradeEngine:
         )
         if config.QX_HOST:
             kwargs["host"] = config.QX_HOST
+        if config.QX_PROXY:
+            kwargs["proxies"] = config.QX_PROXY
         client = Quotex(**kwargs)
         client.set_account_mode(account)
         return client
@@ -122,8 +133,7 @@ class TradeEngine:
             except Exception as exc:
                 log.exception("login error")
                 await self._safe_close(client)
-                detail = str(exc).replace("\n", " ")[:200]
-                return False, f"ত্রুটি: {type(exc).__name__}" + (f" - {detail}" if detail else "")
+                return False, friendly_error(exc)
             if not ok:
                 await self._safe_close(client)
                 return False, str(reason)
@@ -175,7 +185,7 @@ class TradeEngine:
                     raise ConnectError(
                         "Quotex আবার ইমেইল PIN চাইছে। /login দিয়ে নতুন করে লগইন করুন")
                 except Exception as exc:
-                    ok, reason = False, f"{type(exc).__name__}"
+                    ok, reason = False, friendly_error(exc)
                 if ok:
                     sess.client = client
                     return client
