@@ -17,5 +17,7 @@ services:
         sync: false
       - key: ENCRYPTION_KEY
         sync: false
+      - key: WARP_ENABLE
+        value: "1"
       - key: QX_PROXY
         sync: false
