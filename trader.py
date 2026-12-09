@@ -19,6 +19,17 @@ PREP_SEC = 8          # সিগন্যালের কত সেকেন্
 WARMUP_SEC = 120      # কত সেকেন্ড আগে থেকে সংযোগ গরম রাখা শুরু
 
 
+def _patch_curl_response() -> None:
+    """pyquotex-এর লগইন কোড httpx-এর `reason_phrase` চায়, কিন্তু এখন curl_cffi ব্যবহার হয়
+    (সেখানে নাম `reason`)। Quotex পেজ খুলতে ব্যর্থ হলে এই নামের অভাবে AttributeError হতো।
+    এখানে নামটা যোগ করে দিলে আসল ত্রুটির কারণ দেখা যায়।"""
+    from curl_cffi.requests import Response
+
+    if not hasattr(Response, "reason_phrase"):
+        Response.reason_phrase = property(  # type: ignore[attr-defined]
+            lambda self: (getattr(self, "reason", "") or f"HTTP {self.status_code}"))
+
+
 class PinRequired(Exception):
     """ইমেইল PIN লাগবে কিন্তু বট এখন ব্যবহারকারীকে জিজ্ঞেস করতে পারছে না।"""
 
@@ -62,6 +73,7 @@ class TradeEngine:
                     account: str, on_otp: Callable | None):
         # pyquotex দেরিতে ইম্পোর্ট: config আগে cwd ঠিক করে নেয়
         from pyquotex.stable_api import Quotex
+        _patch_curl_response()
 
         root = config.SESSIONS_DIR / str(user_id)
         root.mkdir(parents=True, exist_ok=True)
@@ -110,7 +122,8 @@ class TradeEngine:
             except Exception as exc:
                 log.exception("login error")
                 await self._safe_close(client)
-                return False, f"ত্রুটি: {type(exc).__name__}"
+                detail = str(exc).replace("\n", " ")[:200]
+                return False, f"ত্রুটি: {type(exc).__name__}" + (f" - {detail}" if detail else "")
             if not ok:
                 await self._safe_close(client)
                 return False, str(reason)
