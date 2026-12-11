@@ -1,7 +1,9 @@
 """Quotex ট্রেডিং ইঞ্জিন: লগইন, সংযোগ ধরে রাখা, সিগন্যাল শিডিউল, ট্রেড ও রেজাল্ট।"""
 import asyncio
 import logging
+import os
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable
@@ -19,24 +21,14 @@ PREP_SEC = 8          # সিগন্যালের কত সেকেন্
 WARMUP_SEC = 120      # কত সেকেন্ড আগে থেকে সংযোগ গরম রাখা শুরু
 
 
-def _patch_curl_response() -> None:
-    """pyquotex-এর লগইন কোড httpx-এর `reason_phrase` চায়, কিন্তু এখন curl_cffi ব্যবহার হয়
-    (সেখানে নাম `reason`)। Quotex পেজ খুলতে ব্যর্থ হলে এই নামের অভাবে AttributeError হতো।
-    এখানে নামটা যোগ করে দিলে আসল ত্রুটির কারণ দেখা যায়।"""
-    from curl_cffi.requests import Response
-
-    if not hasattr(Response, "reason_phrase"):
-        Response.reason_phrase = property(  # type: ignore[attr-defined]
-            lambda self: (getattr(self, "reason", "") or f"HTTP {self.status_code}"))
-
-
-def friendly_error(exc: BaseException) -> str:
-    """ত্রুটির বার্তা ইউজারের জন্য সহজ করে। পাসওয়ার্ড/প্রক্সির তথ্য কখনো দেখায় না।"""
-    text = str(exc).replace("\n", " ")
-    if "Cloudflare" in text or "HTTP 403" in text:
-        return ("Quotex এই সার্ভারের আইপি আটকে দিয়েছে (Cloudflare)। "
-                "কিছুক্ষণ পরে আবার চেষ্টা করুন, নয়তো অন্য আইপি/প্রক্সি দিয়ে বট চালান")
-    return f"ত্রুটি: {type(exc).__name__}" + (f" - {text[:200]}" if text else "")
+def describe_exc(exc: BaseException) -> str:
+    """ত্রুটির ধরন, বার্তা ও কোন ফাইলের কত নম্বর লাইনে হয়েছে (পাসওয়ার্ড থাকে না)।"""
+    frames = traceback.extract_tb(exc.__traceback__)
+    where = ""
+    if frames:
+        last = frames[-1]
+        where = f" [{os.path.basename(last.filename)}:{last.lineno} {last.name}]"
+    return f"{type(exc).__name__}: {str(exc)[:160]}{where}"
 
 
 class PinRequired(Exception):
@@ -82,7 +74,6 @@ class TradeEngine:
                     account: str, on_otp: Callable | None):
         # pyquotex দেরিতে ইম্পোর্ট: config আগে cwd ঠিক করে নেয়
         from pyquotex.stable_api import Quotex
-        _patch_curl_response()
 
         root = config.SESSIONS_DIR / str(user_id)
         root.mkdir(parents=True, exist_ok=True)
@@ -93,8 +84,6 @@ class TradeEngine:
         )
         if config.QX_HOST:
             kwargs["host"] = config.QX_HOST
-        if config.QX_PROXY:
-            kwargs["proxies"] = config.QX_PROXY
         client = Quotex(**kwargs)
         client.set_account_mode(account)
         return client
@@ -133,7 +122,7 @@ class TradeEngine:
             except Exception as exc:
                 log.exception("login error")
                 await self._safe_close(client)
-                return False, friendly_error(exc)
+                return False, f"ত্রুটি: {describe_exc(exc)}"
             if not ok:
                 await self._safe_close(client)
                 return False, str(reason)
@@ -185,7 +174,8 @@ class TradeEngine:
                     raise ConnectError(
                         "Quotex আবার ইমেইল PIN চাইছে। /login দিয়ে নতুন করে লগইন করুন")
                 except Exception as exc:
-                    ok, reason = False, friendly_error(exc)
+                    log.exception("connect error")
+                    ok, reason = False, describe_exc(exc)
                 if ok:
                     sess.client = client
                     return client
